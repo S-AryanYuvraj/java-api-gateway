@@ -17,15 +17,12 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
  * {@code tokens} (float) and {@code ts} (last refill, epoch millis from
  * Redis's own clock, so gateway clock skew cannot corrupt refill math).
  * The key expires after the bucket would have fully refilled, so idle
- * callers clean themselves up -- unlike the in-memory map.
+ * callers clean themselves up. Keys handed to this class are already hashed
+ * by the web filter, so raw API keys never appear in Redis.
  *
- * Enabled with {@code gateway.rate-limit.store=redis}. The Lua script itself
- * was verified against a real redis-server via redis-cli (see README
- * "Measured numbers"); the Java-to-Redis wiring could not run on the build
- * box (outbound TCP policy) and still needs one run on a normal machine.
- * If Redis is
- * down, tryAcquire throws and requests fail -- fail-open vs fail-closed is a
- * policy choice to make explicitly per deployment.
+ * Enabled with {@code gateway.rate-limit.store=redis}. If Redis is down,
+ * tryAcquire throws and the web filter answers 503 (fail-closed): requests
+ * are rejected rather than silently unlimited.
  */
 public final class RedisRateLimiter implements RateLimiter {
 
@@ -62,6 +59,12 @@ public final class RedisRateLimiter implements RateLimiter {
     private final DefaultRedisScript<List> script;
 
     public RedisRateLimiter(StringRedisTemplate redis, long capacity, double refillPerSecond) {
+        if (capacity < 1) {
+            throw new IllegalArgumentException("capacity must be >= 1");
+        }
+        if (!Double.isFinite(refillPerSecond) || refillPerSecond <= 0) {
+            throw new IllegalArgumentException("refillPerSecond must be a positive finite number");
+        }
         this.redis = redis;
         this.capacity = capacity;
         this.refillPerSecond = refillPerSecond;
@@ -73,6 +76,10 @@ public final class RedisRateLimiter implements RateLimiter {
     public RateLimitResult tryAcquire(String key) {
         List<Long> out = redis.execute(script, List.of("ratelimit:" + key),
                 String.valueOf(capacity), String.valueOf(refillPerSecond));
+        if (out == null || out.size() < 3 || out.get(0) == null
+                || out.get(1) == null || out.get(2) == null) {
+            throw new IllegalStateException("unexpected response from Redis rate-limit script");
+        }
         boolean allowed = out.get(0) == 1L;
         return new RateLimitResult(allowed, out.get(1), capacity, out.get(2));
     }

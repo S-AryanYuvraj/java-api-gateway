@@ -3,3 +3,10 @@ target/
 .idea/
 *.iml
 .vscode/
+.DS_Store
+*.log
+# Local environment / secrets: never commit a real .env
+.env
+.env.*
+!.env.example
+__pycache__/

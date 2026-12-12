@@ -1,14 +1,21 @@
 # Single-host stack: gateway + Redis (AWS EC2 target, see deploy/aws-ec2.md).
-# Gateway binds to localhost; Nginx is the public entry point on EC2.
+# Gateway binds to localhost only; Nginx is the public entry point on EC2,
+# which is why trusting X-Forwarded-For is safe in this topology: nothing
+# except the local Nginx can reach the gateway port. Redis is not published
+# to the host at all -- only the gateway reaches it, over the Compose network.
 services:
   gateway:
     build: .
+    restart: unless-stopped
     ports: ["127.0.0.1:8080:8080"]
     environment:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       GATEWAY_RATE_LIMIT_STORE: ${GATEWAY_RATE_LIMIT_STORE:-memory}
+      GATEWAY_TRUST_FORWARDED_FOR: "true"
     depends_on: [redis]
   redis:
     image: redis:7-alpine
-    ports: ["127.0.0.1:6379:6379"]
+    restart: unless-stopped
+    # Rate-limit state is ephemeral by design: no persistence needed.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]

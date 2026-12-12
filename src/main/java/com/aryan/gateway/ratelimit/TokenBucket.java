@@ -21,6 +21,8 @@ public final class TokenBucket {
 
     private double tokens;
     private long lastRefillMillis;
+    private long lastAccessMillis;
+    private boolean evicted;
 
     public TokenBucket(long capacity, double refillPerSecond) {
         this(capacity, refillPerSecond, System::currentTimeMillis);
@@ -30,17 +32,19 @@ public final class TokenBucket {
         if (capacity < 1) {
             throw new IllegalArgumentException("capacity must be >= 1");
         }
-        if (refillPerSecond <= 0) {
-            throw new IllegalArgumentException("refillPerSecond must be > 0");
+        if (!Double.isFinite(refillPerSecond) || refillPerSecond <= 0) {
+            throw new IllegalArgumentException("refillPerSecond must be a positive finite number");
         }
         this.capacity = capacity;
         this.refillPerSecond = refillPerSecond;
         this.clockMillis = clockMillis;
         this.tokens = capacity; // new callers start with a full bucket
         this.lastRefillMillis = clockMillis.getAsLong();
+        this.lastAccessMillis = lastRefillMillis;
     }
 
     public synchronized RateLimitResult tryAcquire() {
+        lastAccessMillis = clockMillis.getAsLong();
         refill();
         if (tokens >= 1.0) {
             tokens -= 1.0;
@@ -49,6 +53,32 @@ public final class TokenBucket {
         double deficit = 1.0 - tokens;
         long retryAfter = Math.max(1L, (long) Math.ceil(deficit / refillPerSecond));
         return new RateLimitResult(false, 0, capacity, retryAfter);
+    }
+
+    /**
+     * Like {@link #tryAcquire()} but returns null if this bucket has been
+     * evicted from its limiter's map, so the limiter can retry against the
+     * live bucket instead of spending a token on an orphaned one.
+     */
+    synchronized RateLimitResult tryAcquireIfLive() {
+        if (evicted) {
+            return null;
+        }
+        return tryAcquire();
+    }
+
+    /**
+     * Marks this bucket evicted if it has been idle since {@code cutoffMillis}
+     * (last access at or before the cutoff). The limiter only evicts buckets
+     * idle longer than the full-refill time, which are indistinguishable from
+     * fresh buckets, so eviction never changes a caller's limit.
+     */
+    synchronized boolean markEvictedIfIdle(long cutoffMillis) {
+        if (!evicted && lastAccessMillis <= cutoffMillis) {
+            evicted = true;
+            return true;
+        }
+        return false;
     }
 
     private void refill() {

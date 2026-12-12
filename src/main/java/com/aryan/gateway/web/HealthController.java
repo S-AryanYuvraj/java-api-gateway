@@ -1,26 +1,20 @@
 package com.aryan.gateway.web;
 
-import com.aryan.gateway.config.GatewayProperties;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Liveness endpoint. Exempt from rate limiting (see RateLimitFilter). */
+/**
+ * Liveness endpoint, exempt from rate limiting (see RateLimitFilter).
+ * Deliberately returns status only: store type and route counts are
+ * deployment details that unauthenticated callers do not need.
+ */
 @RestController
 public class HealthController {
 
-    private final GatewayProperties props;
-
-    public HealthController(GatewayProperties props) {
-        this.props = props;
-    }
-
     @GetMapping("/health")
-    public Map<String, Object> health() {
-        return Map.of(
-                "status", "UP",
-                "rateLimitStore", props.rateLimit().store(),
-                "routes", props.routes().size());
+    public Map<String, String> health() {
+        return Map.of("status", "UP");
     }
 
     /** Demo endpoint so the gateway and limiter can be exercised with no upstream running. */

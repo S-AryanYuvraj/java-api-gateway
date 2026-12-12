@@ -36,6 +36,14 @@ public final class CoreSelfCheck {
         check("key A second rejected", !limiter.tryAcquire("key:a").allowed());
         check("key B isolated", limiter.tryAcquire("key:b").allowed());
 
+        InMemoryRateLimiter sweeping = new InMemoryRateLimiter(1, 1.0, clock::get, 2);
+        sweeping.tryAcquire("key:x");
+        sweeping.tryAcquire("key:y");
+        clock.addAndGet(2_000); // idle past full-refill time (1s)
+        check("new key allowed after idle period", sweeping.tryAcquire("key:z").allowed());
+        check("idle buckets evicted", sweeping.bucketCount() == 1);
+        check("evicted key returns with full bucket", sweeping.tryAcquire("key:x").allowed());
+
         System.out.println("CoreSelfCheck: " + passed + " checks passed");
     }
 }

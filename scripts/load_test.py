@@ -34,6 +34,8 @@ def one_request(args, i):
     except urllib.error.HTTPError as e:
         e.read()
         status = e.code
+    except (urllib.error.URLError, OSError):
+        status = 0  # connection failure: counted, not a crash
     return status, (time.perf_counter() - start) * 1000.0
 
 
@@ -50,6 +52,8 @@ def main():
     ap.add_argument("--api-key", default="load-test")
     ap.add_argument("--unique-keys", action="store_true")
     args = ap.parse_args()
+    if args.requests < 1 or args.concurrency < 1:
+        ap.error("--requests and --concurrency must be positive")
 
     wall_start = time.perf_counter()
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as pool:

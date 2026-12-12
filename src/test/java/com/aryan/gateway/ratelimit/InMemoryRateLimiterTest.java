@@ -55,4 +55,24 @@ class InMemoryRateLimiterTest {
         }
         assertEquals(capacity, allowed.get());
     }
+
+    @Test
+    void idleBucketsAreEvictedPastSweepThreshold() {
+        AtomicLong clock = new AtomicLong(0);
+        // Capacity 1, refill 1/s: full-refill time is 1s. Sweep threshold 2.
+        InMemoryRateLimiter limiter = new InMemoryRateLimiter(1, 1.0, clock::get, 2);
+        assertTrue(limiter.tryAcquire("key:a").allowed());
+        assertTrue(limiter.tryAcquire("key:b").allowed());
+        assertEquals(2, limiter.bucketCount());
+
+        // Both buckets idle past the full-refill time, so they equal fresh
+        // buckets. Adding a third key crosses the threshold and sweeps them.
+        clock.addAndGet(2_000);
+        assertTrue(limiter.tryAcquire("key:c").allowed());
+        assertEquals(1, limiter.bucketCount());
+
+        // Eviction did not change limits: key:a comes back with a full bucket.
+        assertTrue(limiter.tryAcquire("key:a").allowed());
+        assertFalse(limiter.tryAcquire("key:a").allowed());
+    }
 }

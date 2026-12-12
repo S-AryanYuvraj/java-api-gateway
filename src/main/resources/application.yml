@@ -1,5 +1,8 @@
 server:
   port: 8080
+  error:
+    include-message: never
+    include-stacktrace: never
 
 spring:
   application:
@@ -8,6 +11,7 @@ spring:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 2s   # fail fast (503) instead of hanging if Redis is down
 
 gateway:
   rate-limit:
@@ -15,7 +19,15 @@ gateway:
     # redis  = shared limit across instances; needs a running Redis
     store: ${GATEWAY_RATE_LIMIT_STORE:memory}
     capacity: 20          # burst size per API key / user / IP
-    refill-per-second: 5  # sustained rate per key
+    refill-per-second: 5  # sustained rate per identity
+    # Per-IP ceiling = capacity x this. Bounds X-Api-Key rotation from one
+    # source, since identity headers are bucket keys, not validated auth.
+    ip-capacity-multiplier: 10
+  # Honour X-Forwarded-For for the client IP. Enable ONLY when the gateway
+  # is reachable exclusively through a trusted reverse proxy that overwrites
+  # the header (the Docker Compose + Nginx setup does this); otherwise any
+  # caller could spoof it and dodge the per-IP ceiling.
+  trust-forwarded-for: ${GATEWAY_TRUST_FORWARDED_FOR:false}
   routes:
     # /gateway/users/123 -> http://localhost:9001/123
     - path-prefix: /gateway/users
