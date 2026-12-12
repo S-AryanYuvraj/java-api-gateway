@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${PORT:8080}  # PORT is injected by hosted platforms (e.g. Render); 8080 locally
   error:
     include-message: never
     include-stacktrace: never

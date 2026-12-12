@@ -223,3 +223,13 @@ AWS EC2 deployment is documented in `deploy/aws-ec2.md`: a single EC2
 instance running Docker Compose (gateway + Redis) behind Nginx, with
 HTTPS through Certbot when a domain is configured. This repository is
 deploy-ready; it is not currently deployed to a public AWS demo.
+
+A free hosted demo fits Render's free Docker web service (in-memory
+store, no Redis needed): create a free Render account, choose
+New > Web Service, connect this repository, select the Docker runtime
+and the Free instance type, and deploy. The app binds to the `PORT`
+environment variable Render injects (8080 locally). Free instances
+sleep after idle periods and take about a minute to wake, and the
+512 MB memory limit is why the Docker image caps JVM heap with
+`-XX:MaxRAMPercentage=75.0`. No live demo URL is claimed here until
+one is deployed and verified.
