@@ -1,0 +1,25 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: java-api-gateway
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+
+gateway:
+  rate-limit:
+    # memory = single instance, zero setup (default)
+    # redis  = shared limit across instances; needs a running Redis
+    store: ${GATEWAY_RATE_LIMIT_STORE:memory}
+    capacity: 20          # burst size per API key / user / IP
+    refill-per-second: 5  # sustained rate per key
+  routes:
+    # /gateway/users/123 -> http://localhost:9001/123
+    - path-prefix: /gateway/users
+      upstream: http://localhost:9001
+    # /gateway/orders/9 -> http://localhost:9002/9
+    - path-prefix: /gateway/orders
+      upstream: http://localhost:9002

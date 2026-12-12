@@ -1,0 +1,14 @@
+# Single-host stack: gateway + Redis (AWS EC2 target, see deploy/aws-ec2.md).
+# Gateway binds to localhost; Nginx is the public entry point on EC2.
+services:
+  gateway:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      GATEWAY_RATE_LIMIT_STORE: ${GATEWAY_RATE_LIMIT_STORE:-memory}
+    depends_on: [redis]
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
