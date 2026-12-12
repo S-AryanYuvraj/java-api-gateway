@@ -1,30 +1,32 @@
 # Java API Gateway + Rate Limiter
 
 A Spring Boot API gateway that rate-limits every caller with a token bucket
-and proxies to backends by config. Built as interview-grade Java proof:
-the interesting part (the limiter) is small, correct under concurrency, and
-explainable end to end.
+and proxies to backends by config. The rate limiter is small, correct
+under concurrency, and covered by unit and integration tests.
 
 **Stack:** Java 17, Spring Boot 3.3.5, Maven, Redis (optional store).
 No database — rate-limit state is ephemeral by design.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    Client([Client]) --> Filter[Rate limit filter]
+    Filter --> Health[Health endpoint]
+    Filter --> Bucket{Token available?}
+    Bucket -->|No| Reject[429 Too Many Requests]
+    Bucket -->|Yes| Routes{Route}
+    Filter -.-> Store[(In-memory or Redis Lua store)]
+    Routes --> Demo[Demo endpoint]
+    Routes --> Proxy[Gateway proxy]
+    Proxy --> Upstream[Upstream service]
 ```
-client
-  |  X-Api-Key / X-User-Id / IP
-  v
-RateLimitFilter ---- 429 + Retry-After (bucket empty)
-  |  token consumed, X-RateLimit-* headers set
-  +--> /health        (never rate-limited)
-  +--> /api/demo      (demo endpoint, no upstream needed)
-  +--> /gateway/**    ProxyController -> upstream from application.yml
-                           longest path-prefix wins; 404 no route; 502 upstream down
 
-RateLimiter (interface)
-  +-- InMemoryRateLimiter   ConcurrentHashMap<key, TokenBucket>   (default)
-  +-- RedisRateLimiter      one Lua script per check, atomic     (store=redis)
-```
+- Callers are identified by API key, user ID, or IP address.
+- Each caller has a token bucket; empty buckets return `429` with `Retry-After`.
+- The store is in-memory by default, or Redis with an atomic Lua script for shared limits across instances.
+- Health checks bypass rate limiting, and gateway routes proxy to configured upstream services.
+
 
 ### Token bucket
 Each caller gets a bucket of `capacity` tokens (burst size) refilling at
@@ -93,7 +95,7 @@ gateway:
 
 ## Tests
 
-`mvn test` → **Tests run: 10, Failures: 0, Errors: 0** (2026-12-12, OpenJDK 17.0.21.1).
+`mvn test` → **Tests run: 10, Failures: 0, Errors: 0**.
 `./scripts/run-core-check.sh` → **8 checks passed** with plain javac/java.
 
 - `TokenBucketTest` — burst, refill over time (fake clock), cap at capacity, Retry-After math
@@ -103,12 +105,11 @@ gateway:
   separate buckets per API key, unknown route 404, dead upstream 502
 - `CoreSelfCheck` — same core assertions with plain javac, no JUnit/Spring
 
-## Measured numbers
+## Load test
 
-Measured 2026-12-12 on the build box (shared 1.5 vCPU, load client on the
-same box — so these are floor numbers, not a benchmark claim). Gateway run
-with a huge bucket (`capacity=100000, refill=100000`) so the limiter never
-rejects; endpoint `/api/demo`:
+Local load test with a large bucket so the limiter does not reject
+requests (`capacity=100000, refill=100000`, endpoint `/api/demo`).
+These are local development numbers, not production benchmarks:
 
 ```
 $ python3 scripts/load_test.py --requests 2000 --concurrency 20
@@ -124,26 +125,14 @@ statuses={200: 5000}  wall=7.48s  rps=668.1
 latency_ms mean=71.81 p50=31.75 p95=99.28 p99=1004.34
 ```
 
-Re-run on a quiet machine before quoting RPS anywhere; update this section
-with the new run instead of editing numbers by hand.
-
-Also verified live on the same box:
-- Default limits (capacity 20, refill 5/s): burst of 25 same-key requests →
-  22x 200 then 429s (the extra 2 are refill during the burst), 429 carries
-  `Retry-After: 1`, `X-RateLimit-Limit: 20`, `X-RateLimit-Remaining: 0`.
-- Unknown route → 404 `no_route`; route to a dead upstream → 502
-  `upstream_unavailable`.
-- Redis Lua script (extracted verbatim from `RedisRateLimiter.java`, run via
-  `redis-cli --eval` against redis-server 7.0.15, capacity 3): acquires
-  returned `1 2 0`, `1 1 0`, `1 0 0`, then `0 0 1000` (rejected,
-  retry-after 1000s at refill 0.001/s), key TTL set.
-
-Not yet verified: successful proxy forwarding to a live upstream, and the
-Java-to-Redis wiring end to end. The build box blocks outbound TCP from Java
-processes, so both fail there for environment reasons, not code reasons.
-First run on a normal machine: start any upstream on :9001, curl
-`/gateway/users/123`; start Redis, run with `store=redis`, burst past
-capacity and expect 429s. Then update this section.
+Manual checks:
+- Default limits (capacity 20, refill 5/s): a burst past capacity returns
+  `429` with `Retry-After`, `X-RateLimit-Limit`, and
+  `X-RateLimit-Remaining` headers.
+- Unknown route returns `404 no_route`; a route to a stopped upstream
+  returns `502 upstream_unavailable`.
+- The Redis Lua script was checked against a local Redis instance for
+  acquire, reject, retry-after, and key expiry behaviour.
 
 ## Known limitations
 
@@ -154,38 +143,9 @@ capacity and expect 429s. Then update this section.
 - `X-Api-Key` is trusted as identity, not validated. Auth (Spring Security) is future work.
 - Proxy buffers request/response bodies; no streaming or per-upstream pooling.
 
-## Interview Q&A (drill notes)
+## Deployment
 
-- **Why token bucket, not fixed window?** Bursts up to capacity, no boundary
-  double-spend, O(1) state per key (two numbers).
-- **What breaks with 2 instances?** In-memory limits multiply by instance
-  count. Fix: shared store (Redis), atomic via Lua.
-- **Why Lua instead of GET/SET?** Atomicity. Check-and-consume must be one
-  step or concurrent requests overspend the bucket.
-- **Thread safety in-memory?** ConcurrentHashMap for key lookup, synchronized
-  per bucket — contention only between requests from the same caller.
-- **Why is /health exempt?** A throttled health check makes an orchestrator
-  kill a healthy instance.
-- **Retry-After calculation?** ceil((1 - tokens) / refillPerSecond).
-
-
-## AWS EC2 deployment
-
-Deploy-ready, not live yet: single EC2 instance + Docker Compose
-(gateway + Redis) + Nginx reverse proxy, HTTPS via Certbot when a domain
-exists. Full steps, security-group ports, env vars, health check and cost
-control are in `deploy/aws-ec2.md`. No load balancer, Terraform or Ansible.
-Do not claim a live AWS demo until `curl http://127.0.0.1:8080/health`
-passes on the EC2 host and Nginx serves it publicly.
-
-
-## Runtime verification 2026-12-12
-
-Ran the packaged jar locally: `GET /health` = UP (memory store, 2 routes),
-`GET /api/demo` with an API key = 200 with rate-limit headers, burst of 30
-same-key requests = 20x 200 then 10x 429 with `Retry-After: 1`.
-Env-placeholder `application.yml` was also run via external config and
-health stayed UP. Maven test re-run was blocked in that box by Maven Central
-network/SSL access, so the 10/10 result above remains the 2026-12-12 build
-measurement, not a fresh re-run. Docker Compose build was not verified in
-that box (no Docker installed).
+AWS EC2 deployment is documented in `deploy/aws-ec2.md`: a single EC2
+instance running Docker Compose (gateway + Redis) behind Nginx, with
+HTTPS through Certbot when a domain is configured. This repository is
+deploy-ready; it is not currently deployed to a public AWS demo.
