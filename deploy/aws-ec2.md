@@ -1,9 +1,9 @@
 # AWS EC2 deployment
 
-This guide deploys the service on a single EC2 instance with Docker
+Notes for deploying the service on a single EC2 instance with Docker
 Compose and an Nginx reverse proxy. The repository is deploy-ready; no
 public AWS demo is currently running. EC2, EBS, and Elastic IPs can cost
-money outside free-tier limits — check AWS billing before and after, and
+money outside free-tier limits, so check AWS billing before and after, and
 stop the instance when it is not needed.
 
 ## 1. Launch EC2
@@ -37,7 +37,7 @@ callers cannot spoof their IP to dodge the per-IP rate-limit ceiling. Do
 not publish the gateway port publicly with that flag on.
 
 Redis runs without a password but is reachable only from the gateway over
-the Compose network — it has no published host port. Keep it that way; if
+the Compose network. It has no published host port. Keep it that way; if
 Redis ever needs to be reachable from elsewhere, set a password and TLS
 first.
 
@@ -70,7 +70,7 @@ Update: `git pull && docker compose up --build -d`.
 Stop/cost control: `docker compose down`, and stop the EC2 instance in the
 AWS console when not demoing.
 
-## Architecture notes
+## How the pieces sit
 EC2 runs Docker Compose; Nginx terminates public HTTP/HTTPS and proxies to
 the gateway on localhost:8080; Redis stays on the private Compose network.
 Rate-limit state is ephemeral, so Redis persistence is disabled in Compose.

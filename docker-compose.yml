@@ -2,7 +2,7 @@
 # Gateway binds to localhost only; Nginx is the public entry point on EC2,
 # which is why trusting X-Forwarded-For is safe in this topology: nothing
 # except the local Nginx can reach the gateway port. Redis is not published
-# to the host at all -- only the gateway reaches it, over the Compose network.
+# to the host at all. Only the gateway reaches it, over the Compose network.
 services:
   gateway:
     build: .

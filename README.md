@@ -1,15 +1,17 @@
 # Java API Gateway + Rate Limiter
 
-A Spring Boot API gateway that rate-limits callers with a token bucket and
-proxies to backends chosen by configuration. The rate limiter is small,
-correct under concurrency, and covered by unit and integration tests.
+I built this to understand rate limiting properly instead of just
+reading about token buckets. It is a Spring Boot API gateway that
+rate-limits callers with a token bucket and proxies to backends chosen
+by configuration. The limiter itself is small, it holds up under
+concurrency, and unit and integration tests cover it.
 
-**Stack:** Java 17, Spring Boot 3.3.5, Maven, Redis (optional store).
-No database — rate-limit state is ephemeral by design. There is no
-authentication yet: identity headers are bucket keys, not validated
-credentials (see Known limitations).
+Stack: Java 17, Spring Boot 3.3.5, Maven, Redis as an optional store.
+There is no database. Rate-limit state is ephemeral by design, and
+there is no authentication yet either: identity headers are bucket
+keys, not validated credentials (see the limits section below).
 
-## Architecture
+## How a request moves through it
 
 ```mermaid
 flowchart LR
@@ -26,24 +28,27 @@ flowchart LR
     Proxy --> Upstream[Configured upstream service]
 ```
 
-- Caller identity is `X-Api-Key`, else `X-User-Id`, else client IP. Identity
-  values are SHA-256 hashed before use as bucket keys, so raw API keys are
-  never stored in memory or Redis.
-- A second, larger per-IP ceiling bucket (default 10x the identity limit)
-  bounds abuse from one source: rotating invented API keys cannot bypass
-  limiting, because every request also spends an IP token.
-- Empty buckets return `429` with `Retry-After`, `X-RateLimit-Limit`, and
-  `X-RateLimit-Remaining`. If the limiter store is unavailable (for example
-  Redis is down), requests get `503` — fail-closed, never silently unlimited.
-- The store is in-memory by default, or Redis with an atomic Lua script for
-  shared limits across instances.
-- `/health` bypasses rate limiting and returns status only.
-- `/gateway/**` proxies to upstreams from configuration only; callers cannot
-  choose the upstream host through the request path.
+Caller identity is `X-Api-Key`, else `X-User-Id`, else client IP.
+Identity values are SHA-256 hashed before use as bucket keys, so raw
+API keys are never stored in memory or Redis. On top of that there is
+a second, larger per-IP ceiling bucket (default 10x the identity
+limit). That bounds abuse from one source: rotating invented API keys
+cannot bypass limiting, because every request also spends an IP token.
+
+Empty buckets return `429` with `Retry-After`, `X-RateLimit-Limit`,
+and `X-RateLimit-Remaining`. If the limiter store is unavailable, say
+Redis is down, requests get `503`. It fails closed, never silently
+unlimited. The store is in-memory by default, or Redis with an atomic
+Lua script for shared limits across instances.
+
+Two smaller points. `/health` bypasses rate limiting and returns
+status only. And `/gateway/**` proxies to upstreams from configuration
+only, so callers cannot choose the upstream host through the request
+path.
 
 ### Token bucket
 Each caller gets a bucket of `capacity` tokens (burst size) refilling at
-`refill-per-second` (sustained rate). Refill is lazy — computed from elapsed
+`refill-per-second` (sustained rate). Refill is lazy, computed from elapsed
 time on each request, no background thread. Empty bucket → 429 with
 `Retry-After` = seconds until one token is available.
 
@@ -51,11 +56,11 @@ Why token bucket over fixed window: bursts are allowed up to capacity, and
 there is no window boundary where a caller can spend 2x the limit.
 
 ### In-memory vs Redis
-In-memory is correct for **one** gateway instance and needs zero setup.
+In-memory is correct for one gateway instance and needs zero setup.
 Idle buckets are evicted once they have been unused longer than the
 full-refill time, so the map does not grow without bound from one-off
 callers. With two instances each keeps its own buckets, so the effective
-limit doubles — that is when you flip one config flag:
+limit doubles. That is when you flip one config flag:
 
 ```yaml
 gateway:
@@ -69,7 +74,7 @@ same key cannot both spend the last token (a GET-then-SET from Java would
 race). It uses Redis's own clock, and keys expire after the bucket would
 have fully refilled, so idle callers clean themselves up.
 
-## Run
+## Running it
 
 Requires JDK 17+ and Maven.
 
@@ -95,7 +100,7 @@ Redis mode (needs a running Redis on localhost:6379):
 java -jar target/java-api-gateway-0.1.0.jar --gateway.rate-limit.store=redis
 ```
 
-### Configuration (application.yml)
+### Settings in application.yml
 
 ```yaml
 gateway:
@@ -143,25 +148,25 @@ the header and dodge the per-IP ceiling.
 `REDIS_TEST=true` with a Redis on localhost:6379.
 `bash scripts/run-core-check.sh` runs 11 checks with plain javac/java.
 
-- `TokenBucketTest` — burst, refill over time (fake clock), cap at capacity, Retry-After math
-- `InMemoryRateLimiterTest` — per-key isolation; 20 threads x 25 attempts on a 50-token
+- `TokenBucketTest`: burst, refill over time (fake clock), cap at capacity, Retry-After math
+- `InMemoryRateLimiterTest`: per-key isolation; 20 threads x 25 attempts on a 50-token
   bucket allow exactly 50 (frozen clock, so any race shows up as a wrong count);
   idle-bucket eviction past the sweep threshold
-- `GatewayIntegrationTest` — MockMvc: health unlimited and status-only, 429 + Retry-After
+- `GatewayIntegrationTest`: MockMvc: health unlimited and status-only, 429 + Retry-After
   after capacity, separate buckets per API key, rotating API keys still hit the per-IP
   ceiling, unknown route 404, dead upstream 502
-- `RateLimitFilterTest` — identity hashing and length bound, `X-Forwarded-For` honoured
+- `RateLimitFilterTest`: identity hashing and length bound, `X-Forwarded-For` honoured
   only when trusted (last entry wins, garbage ignored), key rotation hits the IP
   ceiling, limiter failure is 503 fail-closed
-- `ProxyControllerTest` — against a raw-socket upstream: path/query/body forwarded,
+- `ProxyControllerTest`: against a raw-socket upstream: path/query/body forwarded,
   identity and hop-by-hop headers stripped, oversized body 413, 404 without echoing the path
-- `GatewayPropertiesTest` — malformed upstreams/prefixes, duplicate routes, invalid
+- `GatewayPropertiesTest`: malformed upstreams/prefixes, duplicate routes, invalid
   limits, and unknown store values all fail fast
-- `RedisRateLimiterTest` — live Redis Lua bucket (`REDIS_TEST=true` only)
-- `CoreSelfCheck` — core assertions with plain javac, no JUnit/Spring
+- `RedisRateLimiterTest`: live Redis Lua bucket (`REDIS_TEST=true` only)
+- `CoreSelfCheck`: core assertions with plain javac, no JUnit/Spring
 
 
-## Load test
+## Load test numbers (local only)
 
 Local load test with a large bucket so the limiter does not reject
 requests (`capacity=100000, refill=100000`, endpoint `/api/demo`), run
@@ -198,7 +203,7 @@ Manual checks:
   above covers the Java wiring where a Redis is available. With Redis
   unreachable in redis mode, requests return `503` (fail-closed).
 
-## Known limitations
+## Limits I know about
 
 - `X-Api-Key` / `X-User-Id` are trusted as bucket identity, not validated.
   Authentication (for example Spring Security with real API-key lookup) is
@@ -217,7 +222,7 @@ Manual checks:
 - No Maven wrapper is checked in, so building needs a local Maven install
   (or the framework-free core check above).
 
-## Deployment
+## Deploying it
 
 AWS EC2 deployment is documented in `deploy/aws-ec2.md`: a single EC2
 instance running Docker Compose (gateway + Redis) behind Nginx, with

@@ -26,8 +26,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Two buckets are checked per request:
  *   1. a per-IP ceiling bucket (capacity x ip-capacity-multiplier), and
  *   2. a per-identity bucket keyed by X-Api-Key, else X-User-Id, else IP.
- * Identity headers are bucket keys, not validated credentials -- anyone can
- * invent a new X-Api-Key -- so the IP ceiling is what bounds key rotation
+ * Identity headers are bucket keys, not validated credentials. Anyone can
+ * invent a new X-Api-Key, so the IP ceiling is what bounds key rotation
  * from one source. When the identity already is the IP, only one bucket is
  * charged. A request rejected by the identity bucket has still spent an IP
  * token; that is deliberate, since rejected traffic is still traffic.

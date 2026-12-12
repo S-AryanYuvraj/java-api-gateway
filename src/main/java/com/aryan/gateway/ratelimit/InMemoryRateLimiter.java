@@ -7,7 +7,7 @@ import java.util.function.LongSupplier;
  * Single-instance rate limiter: one TokenBucket per key in a ConcurrentHashMap.
  *
  * Correct for one gateway process. With multiple instances each process keeps
- * its own buckets, so the effective limit multiplies by instance count -- that
+ * its own buckets, so the effective limit multiplies by instance count. That
  * is exactly when to switch to RedisRateLimiter (same interface, config flag).
  *
  * Memory bound: when the map grows past a threshold, buckets idle longer than

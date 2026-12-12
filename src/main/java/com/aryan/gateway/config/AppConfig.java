@@ -16,7 +16,7 @@ public class AppConfig {
     /**
      * Per-identity limiter (API key / user id / IP). One config flag picks
      * the store: in-memory for a single instance, Redis for a shared limit
-     * across instances. An unknown store value fails startup -- silently
+     * across instances. An unknown store value fails startup, because silently
      * falling back to in-memory would quietly un-share the limit.
      * StringRedisTemplate is auto-configured either way, but no connection
      * is opened unless the Redis limiter is actually used.

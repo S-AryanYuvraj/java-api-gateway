@@ -1,7 +1,7 @@
 # Architecture decisions
 
 ## Token bucket over fixed window
-Each caller gets a bucket that refills continuously. Bursts up to capacity
+I picked a token bucket over a fixed window. Each caller gets a bucket that refills continuously. Bursts up to capacity
 are allowed, the sustained rate is bounded, and there is no fixed-window
 boundary where a caller can spend twice the limit in a short period.
 
@@ -95,7 +95,7 @@ The token bucket and in-memory limiter have no Spring dependencies. Spring
 provides the web filter, configuration, and proxy shell. This keeps the
 core logic directly unit-testable.
 
-## Known limitations
+## Limits I know about
 - API keys identify buckets; they are not validated credentials. Real
   authentication is future work, and the per-IP ceiling is the abuse bound
   until then.
@@ -107,7 +107,7 @@ core logic directly unit-testable.
   default.
 - No database is used: rate-limit state is ephemeral by design.
 
-## Deployment shape
+## How deployment is shaped
 Single AWS EC2 instance with Docker Compose (gateway + Redis) and Nginx is
 the documented deployment target (see `deploy/aws-ec2.md`). The gateway
 binds to localhost, Redis is not published to the host at all, and Nginx is

@@ -76,7 +76,7 @@ class GatewayIntegrationTest {
     void rotatingApiKeysStillHitsPerIpCeiling() throws Exception {
         // Capacity 3 x multiplier 2 = per-IP ceiling of 6. Each request uses a
         // fresh API key (fresh identity bucket), so only the IP ceiling can
-        // reject -- and it must, or key rotation would bypass limiting.
+        // reject, and it must, or key rotation would bypass limiting.
         // This test uses its own client IP, so the ceiling is exactly 6:
         // six rotations pass, the seventh is rejected.
         boolean rejected = false;

@@ -23,8 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
  * Config-driven reverse proxy: /gateway/** is matched against the routes in
  * application.yml (longest path-prefix wins) and forwarded to that upstream
  * with the remainder of the path and the query string. Callers cannot choose
- * the upstream host -- it comes only from operator config, validated at
- * startup -- so the proxy cannot be pointed at arbitrary internal addresses
+ * the upstream host. It comes only from operator config, validated at
+ * startup, so the proxy cannot be pointed at arbitrary internal addresses
  * through the request path. Redirects from upstreams are returned to the
  * caller, never followed.
  *
