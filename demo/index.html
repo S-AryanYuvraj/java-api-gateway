@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java API Gateway and Rate Limiter</title>
+<meta name="description" content="Static demo page for a Spring Boot API gateway with token bucket rate limiting. The backend is not hosted here.">
+<style>
+  :root{
+    --bg:#0f141b; --panel:#171f29; --panel2:#1d2734; --line:#2b3949;
+    --text:#e8eef5; --muted:#9db0c3; --accent:#4da3ff; --ok:#3fb96f;
+    --bad:#e5534b; --warn:#e3a008; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.55}
+  a{color:var(--accent)}
+  .wrap{max-width:980px;margin:0 auto;padding:28px 20px 56px}
+  .badge{display:inline-block;border:1px solid var(--warn);color:var(--warn);
+    border-radius:999px;padding:2px 12px;font-size:13px;font-weight:600}
+  h1{font-size:34px;line-height:1.15;margin:14px 0 8px}
+  h2{font-size:21px;margin:34px 0 10px}
+  p{margin:8px 0}
+  .sub{color:var(--muted);font-size:17px;max-width:760px}
+  .note{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--warn);
+    border-radius:8px;padding:12px 16px;margin:18px 0}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}
+  .chip{background:var(--panel2);border:1px solid var(--line);border-radius:999px;
+    padding:4px 12px;font-size:13px;color:var(--muted)}
+  .chip b{color:var(--text)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:20px;margin:16px 0}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  button{background:var(--accent);color:#06121f;border:0;border-radius:8px;
+    padding:11px 18px;font-size:15px;font-weight:700;cursor:pointer}
+  button.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+  button:active{transform:translateY(1px)}
+  .bucket{display:flex;flex-wrap:wrap;gap:5px;margin:16px 0 6px}
+  .token{width:26px;height:14px;border-radius:4px;background:var(--ok)}
+  .token.spent{background:#33424f}
+  .stats{display:flex;flex-wrap:wrap;gap:22px;margin:12px 0;font-size:15px}
+  .stats b{font-size:22px}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .muted{color:var(--muted)}
+  .log{font-family:var(--mono);font-size:13px;background:#0b0f14;border:1px solid var(--line);
+    border-radius:8px;padding:12px 14px;max-height:300px;overflow:auto;white-space:pre-wrap;
+    word-break:break-word}
+  code,pre{font-family:var(--mono)}
+  pre{background:#0b0f14;border:1px solid var(--line);border-radius:8px;
+    padding:14px;overflow:auto;font-size:13.5px;line-height:1.5}
+  .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:14px 0}
+  .box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+    padding:12px 14px;flex:1 1 150px}
+  .box b{display:block;margin-bottom:4px}
+  .box span{color:var(--muted);font-size:13.5px}
+  .arrow{align-self:center;color:var(--muted);font-weight:700}
+  table{border-collapse:collapse;width:100%;font-size:14.5px;margin:12px 0}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left}
+  th{background:var(--panel2)}
+  ul{padding-left:20px;margin:8px 0}
+  li{margin:5px 0}
+  footer{color:var(--muted);font-size:14px;margin-top:40px;border-top:1px solid var(--line);
+    padding-top:16px}
+  @media (max-width:640px){
+    h1{font-size:27px} .wrap{padding:20px 14px 44px}
+    .arrow{display:none} .box{flex-basis:100%}
+    th,td{padding:7px 8px;font-size:13px}
+    button{flex:1 1 100%}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <span class="badge">Static demo page. Backend not hosted.</span>
+  <h1>Java API Gateway and Rate Limiter</h1>
+  <p class="sub">A Spring Boot gateway that limits each caller with a token bucket,
+  then proxies allowed requests to backends picked by configuration.
+  I built it to understand rate limiting properly instead of just reading about it.</p>
+
+  <div class="chips">
+    <span class="chip"><b>Java 17</b> and Spring Boot 3.3.5</span>
+    <span class="chip"><b>25 tests</b> in the suite</span>
+    <span class="chip">Bucket: <b>20 tokens</b>, refill <b>5 per second</b></span>
+    <span class="chip">Per-IP ceiling: <b>200 tokens</b></span>
+    <span class="chip">Redis Lua store: <b>optional</b></span>
+  </div>
+
+  <div class="note">
+    <b>What this page is.</b> This is a static page. The Spring Boot backend is
+    not running here, and nothing you click sends a request anywhere.
+    The simulation below runs in your browser and follows the same token
+    bucket rules as the Java code, with the same default numbers.
+    The real backend runs locally in about a minute. Steps are further down.
+  </div>
+
+  <h2>Try the rate limiter</h2>
+  <div class="panel">
+    <p class="muted" style="margin-top:0">Browser simulation of the algorithm.
+    One caller, bucket capacity 20, refill 5 tokens per second.
+    Send a burst of 30 requests at once and watch the last 10 get refused.</p>
+    <div class="row">
+      <button id="burst" type="button">Send burst of 30 requests</button>
+      <button id="single" class="secondary" type="button">Send 1 request</button>
+      <button id="reset" class="secondary" type="button">Reset bucket</button>
+    </div>
+    <div class="bucket" id="bucket" aria-label="Tokens left in the bucket"></div>
+    <p class="muted" id="tokensLeft" style="margin:0"></p>
+    <div class="stats">
+      <span>Allowed<br><b class="ok" id="allowed">0</b></span>
+      <span>Refused with 429<br><b class="bad" id="refused">0</b></span>
+      <span>Last result<br><b id="last">none yet</b></span>
+    </div>
+    <div class="log" id="log">No requests yet. The bucket starts full with 20 tokens.</div>
+  </div>
+
+  <p>Why 20 and 10? The bucket holds 20 tokens, so the first 20 requests in
+  the burst each spend one and pass with <code>200</code>. The bucket is then
+  empty, so the next 10 get <code>429 Too Many Requests</code> with a
+  <code>Retry-After: 1</code> header. Tokens refill at 5 per second, so
+  waiting a second or two lets requests through again. Try it: burst, wait,
+  then send single requests.</p>
+  <p>The Java service answers the same way and also sends
+  <code>X-RateLimit-Limit</code> and <code>X-RateLimit-Remaining</code> headers.
+  A burst of 30 same-key requests against the local app returned
+  20 times <code>200</code> and 10 times <code>429</code>, which is what this
+  simulation reproduces.</p>
+
+  <h2>The health endpoint</h2>
+  <p><code>GET /health</code> skips rate limiting and returns status only.
+  This is the response shape from a local run. It is an example, not a live call:</p>
+  <pre>GET /health
+
+200 OK
+{"status":"UP"}</pre>
+
+  <h2>How a request moves through it</h2>
+  <div class="flow">
+    <div class="box"><b>Client</b><span>Sends a request, with X-Api-Key if it has one</span></div>
+    <div class="arrow">&rarr;</div>
+    <div class="box"><b>Rate limit filter</b><span>Hashes the caller identity with SHA-256</span></div>
+    <div class="arrow">&rarr;</div>
+    <div class="box"><b>Per-IP ceiling</b><span>200 tokens. Rotating fake API keys still hits this</span></div>
+    <div class="arrow">&rarr;</div>
+    <div class="box"><b>Identity bucket</b><span>20 tokens, refill 5 per second. Empty means 429</span></div>
+    <div class="arrow">&rarr;</div>
+    <div class="box"><b>Route</b><span>Demo endpoint, or proxy to a configured upstream</span></div>
+  </div>
+  <ul>
+    <li>Caller identity is <code>X-Api-Key</code>, else <code>X-User-Id</code>, else client IP.
+    Values are hashed before use as bucket keys, so raw keys are never stored.</li>
+    <li>The store is in memory by default. Flip one config flag and it uses Redis,
+    where the whole check and consume runs as one Lua script, so two instances
+    cannot both spend the last token.</li>
+    <li>If the store is unavailable, say Redis is down, requests get <code>503</code>.
+    It fails closed. It never goes silently unlimited.</li>
+    <li>The proxy only goes to upstreams from configuration. Callers cannot pick
+    the upstream host through the request path. Bodies are capped, and error
+    responses do not echo internal addresses.</li>
+  </ul>
+
+  <h2>Load test numbers, local only</h2>
+  <p>Measured against the packaged app on a local development machine, with a
+  very large bucket so the limiter did not refuse anything. The Python client
+  and the gateway shared the same machine, so client overhead is included.
+  These are local development numbers, not production benchmarks.</p>
+  <table>
+    <tr><th>Run</th><th>Result</th><th>p50 latency</th><th>p95 latency</th></tr>
+    <tr><td>2,000 requests, concurrency 20</td><td>324 rps, all 200</td><td>52 ms</td><td>110 ms</td></tr>
+    <tr><td>5,000 requests, concurrency 50</td><td>417 rps, all 200</td><td>89 ms</td><td>206 ms</td></tr>
+    <tr><td>5,000 requests, concurrency 50, unique keys</td><td>439 rps, all 200</td><td>81 ms</td><td>211 ms</td></tr>
+  </table>
+  <p class="muted">The test suite has 25 tests. One live Redis test only runs
+  when a Redis is available locally, so it is skipped in a plain run.</p>
+
+  <h2>Run the real backend locally</h2>
+  <p>Needs JDK 17 or newer and Maven. Clone the repository, then:</p>
+  <pre>git clone https://github.com/S-AryanYuvraj/java-api-gateway.git
+cd java-api-gateway
+mvn test
+mvn package -DskipTests
+java -jar target/java-api-gateway-0.1.0.jar
+
+curl localhost:8080/health
+curl -H "X-Api-Key: demo" localhost:8080/api/demo -i</pre>
+  <p>Repeat that last call quickly more than 20 times and you will see the
+  <code>429</code> and <code>Retry-After</code> headers for real.</p>
+
+  <h2>Hosting the backend for free</h2>
+  <p>The backend is not hosted yet. The prepared free route is Render, and it
+  needs the repository owner to create the account, so I have not faked a
+  live backend link here. The exact owner step:</p>
+  <ul>
+    <li>Create a free Render account and connect GitHub.</li>
+    <li>Choose New, then Web Service, and pick the java-api-gateway repository.</li>
+    <li>Select the Docker runtime and the Free instance type. No environment
+    variables are needed. The in-memory store is the default, and the app
+    reads the <code>PORT</code> value Render provides.</li>
+    <li>Deploy, then open the service URL plus <code>/health</code> to check it.</li>
+  </ul>
+  <p class="muted">Free instances sleep after idle periods and take about a
+  minute to wake. That is fine for a demo link, and worth knowing before
+  clicking one.</p>
+
+  <h2>Limits I know about</h2>
+  <ul>
+    <li>Identity headers are bucket keys, not validated credentials. There is
+    no authentication yet. The per-IP ceiling is the abuse bound for now,
+    and callers behind one NAT address share that ceiling.</li>
+    <li>In-memory limits are per instance. Running more than one instance
+    needs the Redis store for one shared limit.</li>
+    <li>The proxy buffers bodies instead of streaming, with size caps.
+    No websockets, no CORS setup for browser clients.</li>
+  </ul>
+
+  <footer>
+    Code: <a href="https://github.com/S-AryanYuvraj/java-api-gateway">github.com/S-AryanYuvraj/java-api-gateway</a>
+    <br>Built by Aryan Yuvraj Savankar. This page is static HTML with a small
+    in-browser simulation. It makes no network calls.
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* Token bucket with the same defaults as the Java service:
+   capacity 20, refill 5 tokens per second, lazy refill from elapsed time. */
+function createBucket(capacity, refillPerSecond) {
+  return { capacity: capacity, refillPerSecond: refillPerSecond,
+           tokens: capacity, lastRefillMs: null };
+}
+function refill(bucket, nowMs) {
+  if (bucket.lastRefillMs === null) { bucket.lastRefillMs = nowMs; return; }
+  var elapsedSeconds = (nowMs - bucket.lastRefillMs) / 1000;
+  if (elapsedSeconds > 0) {
+    bucket.tokens = Math.min(bucket.capacity,
+      bucket.tokens + elapsedSeconds * bucket.refillPerSecond);
+    bucket.lastRefillMs = nowMs;
+  }
+}
+function tryAcquire(bucket, nowMs) {
+  refill(bucket, nowMs);
+  if (bucket.tokens >= 1) {
+    bucket.tokens -= 1;
+    return { allowed: true, status: 200,
+             remaining: Math.floor(bucket.tokens), retryAfterSeconds: 0 };
+  }
+  var waitSeconds = (1 - bucket.tokens) / bucket.refillPerSecond;
+  return { allowed: false, status: 429, remaining: 0,
+           retryAfterSeconds: Math.max(1, Math.ceil(waitSeconds)) };
+}
+function runBurst(bucket, count, nowMs) {
+  /* One frozen timestamp for the whole burst, like 30 requests landing at once.
+     Refill during the burst would make the counts depend on click timing. */
+  var results = [];
+  for (var i = 0; i < count; i++) { results.push(tryAcquire(bucket, nowMs)); }
+  return results;
+}
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { createBucket: createBucket, tryAcquire: tryAcquire,
+                     runBurst: runBurst, refill: refill };
+}
+
+if (typeof document !== "undefined") {
+  var bucket = createBucket(20, 5);
+  var allowedCount = 0, refusedCount = 0, requestNumber = 0;
+  var bucketEl = document.getElementById("bucket");
+  var logEl = document.getElementById("log");
+  var lines = [];
+
+  function render() {
+    refill(bucket, Date.now());
+    var full = Math.floor(bucket.tokens);
+    var html = "";
+    for (var i = 0; i < bucket.capacity; i++) {
+      html += '<div class="token' + (i < full ? "" : " spent") + '"></div>';
+    }
+    bucketEl.innerHTML = html;
+    document.getElementById("tokensLeft").textContent =
+      full + " of 20 tokens available. Refill is 5 per second.";
+    document.getElementById("allowed").textContent = allowedCount;
+    document.getElementById("refused").textContent = refusedCount;
+  }
+  function record(result) {
+    requestNumber += 1;
+    if (result.allowed) {
+      allowedCount += 1;
+      lines.push("#" + requestNumber + "  GET /api/demo  ->  200 OK" +
+        "   X-RateLimit-Limit: 20   X-RateLimit-Remaining: " + result.remaining);
+      document.getElementById("last").textContent = "200 OK";
+    } else {
+      refusedCount += 1;
+      lines.push("#" + requestNumber + "  GET /api/demo  ->  429 Too Many Requests" +
+        "   Retry-After: " + result.retryAfterSeconds +
+        "   X-RateLimit-Remaining: 0");
+      document.getElementById("last").textContent = "429, retry after " +
+        result.retryAfterSeconds + "s";
+    }
+  }
+  function showLog(summary) {
+    logEl.textContent = (summary ? summary + "\n\n" : "") + lines.slice(-40).join("\n");
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  document.getElementById("burst").addEventListener("click", function () {
+    var results = runBurst(bucket, 30, Date.now());
+    var ok = 0, refused = 0;
+    results.forEach(function (r) { record(r); if (r.allowed) { ok++; } else { refused++; } });
+    showLog("Burst of 30 sent at once: " + ok + " allowed, " + refused +
+      " refused with 429. (Browser simulation, no request left this page.)");
+    render();
+  });
+  document.getElementById("single").addEventListener("click", function () {
+    record(tryAcquire(bucket, Date.now()));
+    showLog("");
+    render();
+  });
+  document.getElementById("reset").addEventListener("click", function () {
+    bucket = createBucket(20, 5);
+    allowedCount = 0; refusedCount = 0; requestNumber = 0; lines = [];
+    document.getElementById("last").textContent = "none yet";
+    logEl.textContent = "Bucket reset. 20 tokens available.";
+    render();
+  });
+  render();
+  setInterval(render, 250);
+}
+</script>
+</body>
+</html>

@@ -11,6 +11,16 @@ There is no database. Rate-limit state is ephemeral by design, and
 there is no authentication yet either: identity headers are bucket
 keys, not validated credentials (see the limits section below).
 
+Demo page: https://java-api-gateway-demo.vercel.app
+
+That page is static. It runs a small simulation of the token bucket in
+your browser, with the same defaults as the service (capacity 20,
+refill 5 per second), so a burst of 30 shows 20 allowed and 10 refused
+with `429` and `Retry-After`. The Spring Boot backend itself is not
+hosted yet. Run it locally with the steps below, or see the Render
+notes at the end for the free hosting route. The page source is in
+`demo/index.html`.
+
 ## How a request moves through it
 
 ```mermaid
@@ -229,12 +239,16 @@ instance running Docker Compose (gateway + Redis) behind Nginx, with
 HTTPS through Certbot when a domain is configured. This repository is
 deploy-ready; it is not currently deployed to a public AWS demo.
 
-A free hosted demo fits Render's free Docker web service (in-memory
-store, no Redis needed): create a free Render account, choose
-New > Web Service, connect this repository, select the Docker runtime
-and the Free instance type, and deploy. The app binds to the `PORT`
-environment variable Render injects (8080 locally). Free instances
-sleep after idle periods and take about a minute to wake, and the
-512 MB memory limit is why the Docker image caps JVM heap with
-`-XX:MaxRAMPercentage=75.0`. No live demo URL is claimed here until
-one is deployed and verified.
+The static demo page linked at the top is hosted on Vercel. The
+backend is not hosted anywhere yet, so there is no live API URL.
+
+A free hosted backend fits Render's free Docker web service (in-memory
+store, no Redis needed). The owner step is: create a free Render
+account, connect GitHub, choose New > Web Service, pick this
+repository, select the Docker runtime and the Free instance type, and
+deploy. No environment variables are needed. The app binds to the
+`PORT` environment variable Render injects (8080 locally). After the
+deploy, open the service URL with `/health` on the end to check it.
+Free instances sleep after idle periods and take about a minute to
+wake, and the 512 MB memory limit is why the Docker image caps JVM
+heap with `-XX:MaxRAMPercentage=75.0`.
